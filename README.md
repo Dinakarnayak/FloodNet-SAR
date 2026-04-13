@@ -1,12 +1,12 @@
 # FloodNet-SAR: Attention U-Net for Flood Segmentation
 
-This project provides a clean, modular reference implementation for **flood segmentation using SAR imagery** with:
+This project provides a clean, modular implementation for **flood segmentation using SAR imagery** with:
 
 - Baseline **U-Net**
-- **Attention U-Net** with additive attention gates on skip connections
-- **BCE + Dice** composite loss
-- Reproducible comparison workflow with evaluation table (**Dice, IoU**)
-- Prediction visualization utility
+- **Attention U-Net** (additive attention gates on skip connections)
+- **BCE + Dice Loss** for robust optimization on imbalanced masks
+- Reproducible model comparison with an evaluation table (**Dice, IoU**)
+- Prediction visualization for qualitative analysis
 
 ## Project structure
 
@@ -15,17 +15,48 @@ This project provides a clean, modular reference implementation for **flood segm
 - `floodnet_sar/models/blocks.py` — reusable blocks (conv/upsample/attention gate).
 - `floodnet_sar/losses.py` — Dice and BCE+Dice losses.
 - `floodnet_sar/metrics.py` — Dice/IoU metrics.
-- `floodnet_sar/data.py` — synthetic SAR-like dataset for experimentation.
+- `floodnet_sar/data.py` — Sen1Floods11 + synthetic dataset utilities.
 - `floodnet_sar/train_eval.py` — training/evaluation loop utilities.
 - `floodnet_sar/compare_models.py` — end-to-end experiment script.
 
 ## Quick start
 
+### 1) Synthetic sanity check
+
 ```bash
-python -m floodnet_sar.compare_models --epochs 5 --batch-size 8 --lr 1e-3
+python -m floodnet_sar.compare_models --dataset synthetic --epochs 5 --batch-size 8 --lr 1e-3
 ```
 
-Outputs are saved under `outputs/`:
+### 2) Sen1Floods11 Essentials (Kaggle)
+
+Download and extract the dataset locally, then run:
+
+```bash
+python -m floodnet_sar.compare_models \
+  --dataset sen1floods11 \
+  --data-root /path/to/sen1floods11-essentials \
+  --split train \
+  --epochs 20 \
+  --batch-size 8 \
+  --lr 1e-3
+```
+
+Expected folder structure for real data:
+
+```text
+<data-root>/
+  train/
+    S1/
+      *.tif|*.png|*.npy
+    Labels/
+      *.tif|*.png|*.npy
+```
+
+Pairing is matched by filename stem (e.g., `tile_001.tif` ↔ `tile_001.tif`).
+
+## Outputs
+
+Saved under `outputs/`:
 
 - `evaluation_metrics.csv`
 - `evaluation_table.md`
@@ -34,5 +65,6 @@ Outputs are saved under `outputs/`:
 
 ## Notes
 
-- Input format is single-channel SAR (`1xHxW`) and binary flood mask (`1xHxW`).
-- Replace the synthetic dataset with your real FloodNet SAR dataset in `data.py` while keeping the same API.
+- Inputs are treated as single-channel SAR (`1xHxW`) and binary masks (`1xHxW`).
+- If your split folder names differ, modify `Sen1Floods11Config` in `data.py`.
+- Baseline and Attention U-Net use the same optimizer/loss to ensure fair comparison.

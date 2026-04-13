@@ -8,9 +8,9 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 import torch
-from torch.utils.data import DataLoader, random_split
+from torch.utils.data import DataLoader, Dataset, random_split
 
-from floodnet_sar.data import SyntheticSARConfig, SyntheticSARDataset
+from floodnet_sar.data import Sen1Floods11Config, Sen1Floods11Dataset, SyntheticSARConfig, SyntheticSARDataset
 from floodnet_sar.losses import BCEDiceLoss
 from floodnet_sar.models.attention_unet import AttentionUNet
 from floodnet_sar.models.unet import UNet
@@ -19,12 +19,27 @@ from floodnet_sar.train_eval import run_epoch
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Flood segmentation model comparison")
+    parser.add_argument("--dataset", choices=["sen1floods11", "synthetic"], default="synthetic")
+    parser.add_argument("--data-root", type=Path, default=None, help="Root directory of Sen1Floods11 Essentials")
+    parser.add_argument("--split", type=str, default="train", help="Data split to load from data-root")
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--val-ratio", type=float, default=0.2)
     parser.add_argument("--output-dir", type=Path, default=Path("outputs"))
     parser.add_argument("--seed", type=int, default=7)
     return parser.parse_args()
+
+
+def build_dataset(args: argparse.Namespace) -> Dataset:
+    """Build either real Sen1Floods11 dataset or synthetic fallback."""
+    if args.dataset == "sen1floods11":
+        if args.data_root is None:
+            raise ValueError("--data-root must be provided when --dataset sen1floods11")
+        config = Sen1Floods11Config(root=args.data_root, split=args.split)
+        return Sen1Floods11Dataset(config)
+
+    return SyntheticSARDataset(SyntheticSARConfig(length=360, seed=args.seed))
 
 
 def visualize_predictions(model_name: str, model: torch.nn.Module, batch: tuple[torch.Tensor, torch.Tensor], device: torch.device, output_dir: Path) -> None:
@@ -36,8 +51,12 @@ def visualize_predictions(model_name: str, model: torch.nn.Module, batch: tuple[
         logits = model(images)
     preds = (torch.sigmoid(logits) > 0.5).float().cpu()
 
-    fig, axes = plt.subplots(3, 3, figsize=(9, 9))
-    for i in range(3):
+    rows = min(3, images.shape[0])
+    fig, axes = plt.subplots(rows, 3, figsize=(9, 3 * rows))
+    if rows == 1:
+        axes = axes[None, :]
+
+    for i in range(rows):
         axes[i, 0].imshow(images[i, 0].cpu(), cmap="gray")
         axes[i, 0].set_title("SAR input")
         axes[i, 1].imshow(masks[i, 0].cpu(), cmap="Blues")
@@ -75,8 +94,11 @@ def main() -> None:
     torch.manual_seed(args.seed)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    dataset = SyntheticSARDataset(SyntheticSARConfig(length=360, seed=args.seed))
-    train_set, val_set = random_split(dataset, [300, 60], generator=torch.Generator().manual_seed(args.seed))
+    dataset = build_dataset(args)
+
+    val_size = max(1, int(len(dataset) * args.val_ratio))
+    train_size = len(dataset) - val_size
+    train_set, val_set = random_split(dataset, [train_size, val_size], generator=torch.Generator().manual_seed(args.seed))
 
     train_loader = DataLoader(train_set, batch_size=args.batch_size, shuffle=True)
     val_loader = DataLoader(val_set, batch_size=args.batch_size, shuffle=False)
